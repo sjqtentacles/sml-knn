@@ -1,0 +1,14 @@
+(* Test executable basis: the knn library (which pulls in the vendored
+   sml-kdtree) plus the harness, helpers, and per-feature suites. *)
+$(SML_LIB)/basis/basis.mlb
+
+../src/knn.mlb
+
+harness.sml
+support.sml
+test_classify.sml
+test_regression.sml
+test_ties.sml
+test_neighbors.sml
+entry.sml
+main.sml
