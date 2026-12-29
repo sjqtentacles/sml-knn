@@ -20,14 +20,18 @@ struct
   exception Empty
   exception InvalidPoint of string
 
-  (* NaN has no order and infinities subtract to NaN, so neither can go into the
-     k-d tree; nor can a point without coordinates, which has no axis. *)
-  fun checkCoords p =
-    if List.all Real.isFinite p then ()
-    else raise InvalidPoint "coordinate is not finite"
-
+  (* NaN has no order, and a point without coordinates has no axis to split on.
+     An infinite training coordinate is fine: it is ordered, and infinitely far
+     from any finite query. An infinite query is not: it is equally far from
+     every finite point, and subtracting equal infinities gives NaN. *)
   fun checkTraining [] = raise InvalidPoint "point has no coordinates"
-    | checkTraining p = checkCoords p
+    | checkTraining p =
+        if List.exists Real.isNan p then raise InvalidPoint "coordinate is NaN"
+        else ()
+
+  fun checkQuery q =
+    if List.all Real.isFinite q then ()
+    else raise InvalidPoint "query coordinate is not finite"
 
   (* A simple stable insertion sort over a caller comparator. We avoid
      `ListMergeSort` (not in the portable Basis) and keep ties in input order so
@@ -46,7 +50,7 @@ struct
   fun neighbors (NONE, _, _) = raise Empty
     | neighbors (SOME tree, k, q) =
         if k <= 0 then raise Empty
-        else (checkCoords q; KdTree.knn k tree q)
+        else (checkQuery q; KdTree.knn k tree q)
 
   fun fit [] = NONE
     | fit pairs =
@@ -125,7 +129,7 @@ struct
                          let val w = 1.0 / d in (n + w * v, dn + w) end)
                       (0.0, 0.0) withDist
                 in
-                  (* every distance overflowed to infinity: all weights are 0 *)
+                  (* every distance is infinite: all weights are 0 *)
                   if den > 0.0 then num / den else mean ()
                 end
           end

@@ -50,8 +50,10 @@ sig
      on or average: the model holds no training points, or `k <= 0`. *)
   exception Empty
 
-  (* Raised when fitting a point that has no coordinates, and when fitting or
-     querying a point with a NaN or infinite coordinate. *)
+  (* Raised when fitting a point that has no coordinates or has a NaN
+     coordinate, and when querying a point with a NaN or infinite coordinate.
+     An infinite coordinate in a training point is accepted: that point is
+     infinitely far from every query. *)
   exception InvalidPoint of string
 
   (* A query on a non-empty model whose dimension differs from the training
@@ -92,8 +94,8 @@ sig
      nearest training neighbors (via `KdTree.knn`): the plain mean of their
      targets when `weighted = false`, or the inverse-distance-weighted mean
      (weight = 1 / euclidean-distance) when `weighted = true`. Exact matches
-     (distance 0) dominate the weighted mean. If every distance overflows to
-     infinity the weights carry no information and the plain mean is returned.
+     (distance 0) dominate the weighted mean. If every distance is infinite
+     the weights carry no information and the plain mean is returned.
      Raises `Empty` if the regressor has no training points or `k <= 0`. *)
   val predict : regressor -> {k : int, weighted : bool} -> point -> real
 end

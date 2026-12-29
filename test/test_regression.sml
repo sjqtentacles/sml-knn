@@ -90,6 +90,9 @@ struct
                  (2.0, K.predict far {k = 2, weighted = true} [1E200])
       val () = checkApprox "unweighted agrees"
                  (2.0, K.predict far {k = 2, weighted = false} [1E200])
+      val atInf = K.fitRegressor [([Real.posInf], 1.0), ([Real.negInf], 3.0)]
+      val () = checkApprox "infinite training points only"
+                 (2.0, K.predict atInf {k = 2, weighted = true} [0.0])
       (* one finite distance among infinite ones still takes all the weight *)
       val mixed = K.fitRegressor [([0.0], 1.0), ([1E200], 3.0)]
       val () = checkApprox "finite neighbour outweighs an infinite one"

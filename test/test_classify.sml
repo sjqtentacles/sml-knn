@@ -86,8 +86,13 @@ struct
       val () = checkInvalid "fit zero-dimensional point"
                  (fn () => K.fitClassifier [([], "a")])
       val () = checkInvalid "fit NaN" (fn () => K.fitClassifier [([nan], "a"), ([0.0], "b")])
-      val () = checkInvalid "fit infinity"
-                 (fn () => K.fitClassifier [([0.0, Real.posInf], "a")])
+      val inf = K.fitClassifier
+        [ ([Real.posInf], "far"), ([0.0], "a"), ([Real.negInf], "far"), ([5.0], "b") ]
+      val () = Harness.check "infinite training points are the farthest"
+                 (K.classifyDist inf {k = 2} [1.0] = [("a", 1), ("b", 1)]
+                  andalso K.classify inf {k = 1} [4.0] = "b"
+                  andalso K.classifyDist inf {k = 4} [1.0]
+                          = [("far", 2), ("a", 1), ("b", 1)])
       val () = checkInvalid "NaN query, 2 points" (fn () => K.classify line2 {k = 1} [nan])
       val () = checkInvalid "NaN query, 3 points" (fn () => K.classify line3 {k = 1} [nan])
       val () = checkInvalid "infinite query"

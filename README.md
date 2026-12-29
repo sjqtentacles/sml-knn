@@ -30,7 +30,7 @@ payloads are the labels / targets; `classify` and `predict` call
 
 ## Status
 
-- 69 assertions, green on MLton and Poly/ML.
+- 70 assertions, green on MLton and Poly/ML.
 - Basis-library + vendored `sml-kdtree` only; deterministic across compilers.
 - Vendors `sml-kdtree` (Layout B) under
   `lib/github.com/sjqtentacles/sml-kdtree/`, so the repo builds standalone.
@@ -129,8 +129,10 @@ val predict       : regressor -> {k : int, weighted : bool} -> point -> real
 - **Empty / degenerate.** Fitting from `[]` yields an empty model whose queries
   raise `Empty`; `k <= 0` also raises `Empty` (no neighbors to aggregate).
   Ragged points (differing dimensions) raise `KdTree.Dim` at fit time, and so
-  does a query of the wrong dimension. A training point with no coordinates, or
-  any point with a NaN or infinite coordinate, raises `InvalidPoint`.
+  does a query of the wrong dimension. A training point with no coordinates or
+  a NaN coordinate, and a query with a NaN or infinite one, raise `InvalidPoint`.
+  A training point may have infinite coordinates; it is the farthest from every
+  query.
 - **Reals in tests.** Predictions are compared with a tolerance, never
   stringified — `Real.toString` differs between compilers.
 
@@ -144,7 +146,7 @@ make example     # build + run examples/demo.sml
 make clean
 ```
 
-Both compilers run the same strict-TDD suite (69 assertions):
+Both compilers run the same strict-TDD suite (70 assertions):
 
 - **classification** on a clearly separable two-class dataset — queries near a
   cluster get that cluster's label, `k = 1` returns the exact nearest point's
