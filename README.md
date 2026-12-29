@@ -30,7 +30,7 @@ payloads are the labels / targets; `classify` and `predict` call
 
 ## Status
 
-- 51 assertions, green on MLton and Poly/ML.
+- 69 assertions, green on MLton and Poly/ML.
 - Basis-library + vendored `sml-kdtree` only; deterministic across compilers.
 - Vendors `sml-kdtree` (Layout B) under
   `lib/github.com/sjqtentacles/sml-kdtree/`, so the repo builds standalone.
@@ -75,8 +75,8 @@ val clf = Knn.fitClassifier
   [ ([0.0, 0.0], "red"),  ([1.0, 1.0], "red")
   , ([8.0, 8.0], "blue"), ([9.0, 9.0], "blue") ]
 
-val c  = Knn.classify clf {k = 3} [0.5, 0.5]        (* "red"          *)
-val ds = Knn.classifyDist clf {k = 3} [0.5, 0.5]    (* [("red", 3)]   *)
+val c  = Knn.classify clf {k = 3} [0.5, 0.5]        (* "red" *)
+val ds = Knn.classifyDist clf {k = 3} [0.5, 0.5]    (* [("red", 2), ("blue", 1)] *)
 
 (* regression: fit on (point, target) pairs, then average *)
 val reg = Knn.fitRegressor
@@ -94,6 +94,7 @@ type point = real list
 type classifier
 type regressor
 exception Empty
+exception InvalidPoint of string
 
 (* classification *)
 val fitClassifier : (point * string) list -> classifier
@@ -127,7 +128,9 @@ val predict       : regressor -> {k : int, weighted : bool} -> point -> real
   zero).
 - **Empty / degenerate.** Fitting from `[]` yields an empty model whose queries
   raise `Empty`; `k <= 0` also raises `Empty` (no neighbors to aggregate).
-  Ragged points (differing dimensions) raise `KdTree.Dim` at fit time.
+  Ragged points (differing dimensions) raise `KdTree.Dim` at fit time, and so
+  does a query of the wrong dimension. A training point with no coordinates, or
+  any point with a NaN or infinite coordinate, raises `InvalidPoint`.
 - **Reals in tests.** Predictions are compared with a tolerance, never
   stringified — `Real.toString` differs between compilers.
 
@@ -141,7 +144,7 @@ make example     # build + run examples/demo.sml
 make clean
 ```
 
-Both compilers run the same strict-TDD suite (51 assertions):
+Both compilers run the same strict-TDD suite (69 assertions):
 
 - **classification** on a clearly separable two-class dataset — queries near a
   cluster get that cluster's label, `k = 1` returns the exact nearest point's

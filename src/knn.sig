@@ -46,14 +46,22 @@ sig
   type classifier
   type regressor
 
-  (* Raised by `classify`/`classifyDist`/`predict` when the model holds no
-     training points (there is nothing to vote on or average). *)
+  (* Raised by `classify`/`classifyDist`/`predict` when there is nothing to vote
+     on or average: the model holds no training points, or `k <= 0`. *)
   exception Empty
+
+  (* Raised when fitting a point that has no coordinates, and when fitting or
+     querying a point with a NaN or infinite coordinate. *)
+  exception InvalidPoint of string
+
+  (* A query on a non-empty model whose dimension differs from the training
+     points' raises `KdTree.Dim`. *)
 
   (* ---- classification ---- *)
 
   (* Fit a classifier from labeled points. Raises `KdTree.Dim` on ragged
-     points and `Empty` only later (at query time) if the list was []. *)
+     points, `InvalidPoint` as above, and `Empty` only later (at query time) if
+     the list was []. *)
   val fitClassifier : (point * string) list -> classifier
 
   (* Number of training points in the model. *)
@@ -62,18 +70,19 @@ sig
   (* `classify c {k} q` predicts the label of `q` by majority vote over its
      `k` nearest training neighbors (via `KdTree.knn`). Ties in the vote count
      break toward the lexicographically smallest label. Raises `Empty` if the
-     classifier has no training points. *)
+     classifier has no training points or `k <= 0`. *)
   val classify : classifier -> {k : int} -> point -> string
 
   (* `classifyDist c {k} q` is the vote distribution behind `classify`: each
      distinct label among the `k` nearest neighbors paired with its vote count,
      sorted by count descending then label ascending (the head is the winner
-     that `classify` returns). *)
+     that `classify` returns). Raises like `classify`. *)
   val classifyDist : classifier -> {k : int} -> point -> (string * int) list
 
   (* ---- regression ---- *)
 
-  (* Fit a regressor from points paired with real targets. *)
+  (* Fit a regressor from points paired with real targets. Raises like
+     `fitClassifier`. *)
   val fitRegressor : (point * real) list -> regressor
 
   (* Number of training points in the model. *)
@@ -83,7 +92,8 @@ sig
      nearest training neighbors (via `KdTree.knn`): the plain mean of their
      targets when `weighted = false`, or the inverse-distance-weighted mean
      (weight = 1 / euclidean-distance) when `weighted = true`. Exact matches
-     (distance 0) dominate the weighted mean. Raises `Empty` if the regressor
-     has no training points. *)
+     (distance 0) dominate the weighted mean. If every distance overflows to
+     infinity the weights carry no information and the plain mean is returned.
+     Raises `Empty` if the regressor has no training points or `k <= 0`. *)
   val predict : regressor -> {k : int, weighted : bool} -> point -> real
 end

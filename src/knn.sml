@@ -18,6 +18,16 @@ struct
   type regressor  = real KdTree.tree option
 
   exception Empty
+  exception InvalidPoint of string
+
+  (* NaN has no order and infinities subtract to NaN, so neither can go into the
+     k-d tree; nor can a point without coordinates, which has no axis. *)
+  fun checkCoords p =
+    if List.all Real.isFinite p then ()
+    else raise InvalidPoint "coordinate is not finite"
+
+  fun checkTraining [] = raise InvalidPoint "point has no coordinates"
+    | checkTraining p = checkCoords p
 
   (* A simple stable insertion sort over a caller comparator. We avoid
      `ListMergeSort` (not in the portable Basis) and keep ties in input order so
@@ -34,12 +44,17 @@ struct
     end
 
   fun neighbors (NONE, _, _) = raise Empty
-    | neighbors (SOME tree, k, q) = KdTree.knn k tree q
+    | neighbors (SOME tree, k, q) =
+        if k <= 0 then raise Empty
+        else (checkCoords q; KdTree.knn k tree q)
+
+  fun fit [] = NONE
+    | fit pairs =
+        (List.app (fn (p, _) => checkTraining p) pairs; SOME (KdTree.fromList pairs))
 
   (* ---- classification ---- *)
 
-  fun fitClassifier [] = NONE
-    | fitClassifier pairs = SOME (KdTree.fromList pairs)
+  fun fitClassifier pairs = fit pairs
 
   fun sizeC NONE = 0
     | sizeC (SOME tree) = KdTree.size tree
@@ -68,28 +83,27 @@ struct
 
   fun classify model {k = k} q =
     case classifyDist model {k = k} q of
-      [] => raise Empty   (* k <= 0 with a non-empty model yields no votes *)
+      [] => raise Empty   (* unreachable: `neighbors` never returns [] *)
     | (lab, _) :: _ => lab
 
   (* ---- regression ---- *)
 
-  fun fitRegressor [] = NONE
-    | fitRegressor pairs = SOME (KdTree.fromList pairs)
+  fun fitRegressor pairs = fit pairs
 
   fun sizeR NONE = 0
     | sizeR (SOME tree) = KdTree.size tree
 
   fun predict model {k = k, weighted = weighted} q =
     case neighbors (model, k, q) of
-      [] => raise Empty   (* k <= 0 *)
+      [] => raise Empty   (* unreachable: `neighbors` never returns [] *)
     | ns =>
-        if not weighted then
-          let
-            val total = List.foldl (fn (e, acc) => acc + #value e) 0.0 ns
-          in
-            total / Real.fromInt (List.length ns)
-          end
-        else
+        let
+          fun mean () =
+            List.foldl (fn (e, acc) => acc + #value e) 0.0 ns
+            / Real.fromInt (List.length ns)
+        in
+          if not weighted then mean ()
+          else
           let
             (* inverse-distance weights; exact matches (distance 0) dominate. *)
             val withDist =
@@ -111,7 +125,9 @@ struct
                          let val w = 1.0 / d in (n + w * v, dn + w) end)
                       (0.0, 0.0) withDist
                 in
-                  num / den
+                  (* every distance overflowed to infinity: all weights are 0 *)
+                  if den > 0.0 then num / den else mean ()
                 end
           end
+        end
 end
