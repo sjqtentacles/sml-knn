@@ -30,7 +30,7 @@ payloads are the labels / targets; `classify` and `predict` call
 
 ## Status
 
-- 70 assertions, green on MLton and Poly/ML.
+- 74 assertions, green on MLton and Poly/ML.
 - Basis-library + vendored `sml-kdtree` only; deterministic across compilers.
 - Vendors `sml-kdtree` (Layout B) under
   `lib/github.com/sjqtentacles/sml-kdtree/`, so the repo builds standalone.
@@ -146,7 +146,7 @@ make example     # build + run examples/demo.sml
 make clean
 ```
 
-Both compilers run the same strict-TDD suite (70 assertions):
+Both compilers run the same strict-TDD suite (74 assertions):
 
 - **classification** on a clearly separable two-class dataset — queries near a
   cluster get that cluster's label, `k = 1` returns the exact nearest point's

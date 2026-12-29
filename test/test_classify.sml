@@ -93,6 +93,15 @@ struct
                   andalso K.classify inf {k = 1} [4.0] = "b"
                   andalso K.classifyDist inf {k = 4} [1.0]
                           = [("far", 2), ("a", 1), ("b", 1)])
+      val () = Harness.checkInt "infinite training points are counted" (4, K.sizeC inf)
+      val onlyInf = K.fitClassifier [([Real.posInf], "z"), ([Real.negInf], "y")]
+      val () = Harness.check "infinite training points tie in input order"
+                 (K.classify onlyInf {k = 1} [0.0] = "z"
+                  andalso K.classifyDist onlyInf {k = 9} [0.0] = [("y", 1), ("z", 1)])
+      val () = checkDim "query of the wrong dimension, infinite points only"
+                 (fn () => K.classify onlyInf {k = 1} [0.0, 0.0])
+      val () = checkDim "ragged training points, one infinite"
+                 (fn () => K.fitClassifier [([0.0], "a"), ([0.0, Real.posInf], "b")])
       val () = checkInvalid "NaN query, 2 points" (fn () => K.classify line2 {k = 1} [nan])
       val () = checkInvalid "NaN query, 3 points" (fn () => K.classify line3 {k = 1} [nan])
       val () = checkInvalid "infinite query"
