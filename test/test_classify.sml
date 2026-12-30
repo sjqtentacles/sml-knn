@@ -65,6 +65,52 @@ struct
                  (fn () => K.classify empty {k = 1} [0.0, 0.0])
       val () = Harness.checkRaises "classify k=0 raises (no votes)"
                  (fn () => K.classify clf {k = 0} [0.0, 0.0])
+      val () = checkEmpty "classifyDist k=0 raises Empty"
+                 (fn () => K.classifyDist clf {k = 0} [0.0, 0.0])
+      val () = checkEmpty "classifyDist k=-1 raises Empty"
+                 (fn () => K.classifyDist clf {k = ~1} [0.0, 0.0])
+      val () = checkEmpty "classifyDist on empty model raises Empty"
+                 (fn () => K.classifyDist empty {k = 1} [0.0, 0.0])
+
+      val () = Harness.section "classify: README quick start"
+      val quick = K.fitClassifier
+        [ ([0.0, 0.0], "red"),  ([1.0, 1.0], "red")
+        , ([8.0, 8.0], "blue"), ([9.0, 9.0], "blue") ]
+      val () = Harness.check "classifyDist k=3 is red:2, blue:1"
+                 (K.classifyDist quick {k = 3} [0.5, 0.5] = [("red", 2), ("blue", 1)])
+
+      val () = Harness.section "classify: malformed points"
+      val nan = 0.0 / 0.0
+      val line2 = K.fitClassifier [([0.0], "a"), ([1.0], "b")]
+      val line3 = K.fitClassifier [([0.0], "a"), ([1.0], "b"), ([2.0], "c")]
+      val () = checkInvalid "fit zero-dimensional point"
+                 (fn () => K.fitClassifier [([], "a")])
+      val () = checkInvalid "fit NaN" (fn () => K.fitClassifier [([nan], "a"), ([0.0], "b")])
+      val inf = K.fitClassifier
+        [ ([Real.posInf], "far"), ([0.0], "a"), ([Real.negInf], "far"), ([5.0], "b") ]
+      val () = Harness.check "infinite training points are the farthest"
+                 (K.classifyDist inf {k = 2} [1.0] = [("a", 1), ("b", 1)]
+                  andalso K.classify inf {k = 1} [4.0] = "b"
+                  andalso K.classifyDist inf {k = 4} [1.0]
+                          = [("far", 2), ("a", 1), ("b", 1)])
+      val () = Harness.checkInt "infinite training points are counted" (4, K.sizeC inf)
+      val onlyInf = K.fitClassifier [([Real.posInf], "z"), ([Real.negInf], "y")]
+      val () = Harness.check "infinite training points tie in input order"
+                 (K.classify onlyInf {k = 1} [0.0] = "z"
+                  andalso K.classifyDist onlyInf {k = 9} [0.0] = [("y", 1), ("z", 1)])
+      val () = checkDim "query of the wrong dimension, infinite points only"
+                 (fn () => K.classify onlyInf {k = 1} [0.0, 0.0])
+      val () = checkDim "ragged training points, one infinite"
+                 (fn () => K.fitClassifier [([0.0], "a"), ([0.0, Real.posInf], "b")])
+      val () = checkInvalid "NaN query, 2 points" (fn () => K.classify line2 {k = 1} [nan])
+      val () = checkInvalid "NaN query, 3 points" (fn () => K.classify line3 {k = 1} [nan])
+      val () = checkInvalid "infinite query"
+                 (fn () => K.classifyDist line2 {k = 1} [Real.negInf])
+      val () = checkDim "query of the wrong dimension"
+                 (fn () => K.classify line2 {k = 1} [0.0, 0.0])
+      val () = checkDim "query without coordinates" (fn () => K.classify line2 {k = 1} [])
+      val () = checkDim "ragged training points"
+                 (fn () => K.fitClassifier [([0.0], "a"), ([0.0, 1.0], "b")])
     in
       ()
     end

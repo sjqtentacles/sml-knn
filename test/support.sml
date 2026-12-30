@@ -22,4 +22,13 @@ struct
 
   fun checkApproxTol tol name (expected, actual) =
     Harness.check name (approxTol tol (expected, actual))
+
+  (* pin the exception itself, not just that something was raised *)
+  fun checkEmpty name f =
+    Harness.check name ((ignore (f ()); false) handle Knn.Empty => true | _ => false)
+  fun checkInvalid name f =
+    Harness.check name
+      ((ignore (f ()); false) handle Knn.InvalidPoint _ => true | _ => false)
+  fun checkDim name f =
+    Harness.check name ((ignore (f ()); false) handle KdTree.Dim _ => true | _ => false)
 end

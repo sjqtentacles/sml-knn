@@ -18,6 +18,7 @@ struct
 
   exception Empty
   exception Dim of string
+  exception NonFinite of string
 
   (* ---- distances ---- *)
 
@@ -31,7 +32,32 @@ struct
       loop (a, b, 0.0)
     end
 
-  fun euclidean (a, b) = Math.sqrt (euclideanSq (a, b))
+  (* Outside [tiny, posInf) a squared distance has lost its precision to
+     underflow or overflow, and the distance is computed by `norm` instead. *)
+  val tiny = 1E~290
+
+  (* The distance between scale * a and scale * b, without squaring anything
+     larger than 1.0. *)
+  fun norm scale (a, b) =
+    let
+      val ds = ListPair.map (fn (x, y) => Real.abs (x * scale - y * scale)) (a, b)
+      val m = List.foldl Real.max 0.0 ds
+    in
+      if m > 0.0 andalso Real.isFinite m
+      then m * Math.sqrt (List.foldl (fn (d, s) => s + (d / m) * (d / m)) 0.0 ds)
+      else m
+    end
+
+  (* Scaling huge coordinates down keeps their differences finite. *)
+  val shrink = 1.0 / 1024.0
+
+  fun euclidean (a, b) =
+    let val d2 = euclideanSq (a, b)
+    in
+      if d2 < tiny then norm 1.0 (a, b)
+      else if Real.== (d2, Real.posInf) then norm shrink (a, b) / shrink
+      else Math.sqrt d2
+    end
 
   fun coord (p, axis) = List.nth (p, axis)
 
@@ -80,9 +106,17 @@ struct
         let
           val k = List.length (#point e0)
           val () =
+            if k > 0 then ()
+            else raise Dim "points must have at least one coordinate"
+          val () =
             List.app
               (fn e => if List.length (#point e) = k then ()
                        else raise Dim "points have differing dimensions")
+              entries
+          val () =
+            List.app
+              (fn e => if List.all Real.isFinite (#point e) then ()
+                       else raise NonFinite "point coordinates must be finite")
               entries
         in k end
 
@@ -146,26 +180,46 @@ struct
     end
 
   (* ---- candidate ordering for NN / kNN ---- *)
-  (* a candidate is (squaredDistance, entry); "better" = nearer, ties to idx *)
-  fun candCmp ((d1, e1 : 'a entry), (d2, e2 : 'a entry)) =
-    case Real.compare (d1, d2) of
-      EQUAL => Int.compare (#idx e1, #idx e2)
-    | o' => o'
+  (* a candidate is (squaredDistance, entry); "better" = nearer, ties to idx.
+     Two squared distances that both underflowed or both overflowed say nothing
+     about the order, so those candidates are measured again from the query q. *)
+  fun candCmp q ((d1, e1 : 'a entry), (d2, e2 : 'a entry)) =
+    let
+      fun again scale =
+        Real.compare (norm scale (q, #point e1), norm scale (q, #point e2))
+      val byDistance =
+        if d1 < tiny andalso d2 < tiny then again 1.0
+        else if Real.== (d1, Real.posInf) andalso Real.== (d2, Real.posInf)
+        then again shrink
+        else Real.compare (d1, d2)
+    in
+      case byDistance of
+        EQUAL => Int.compare (#idx e1, #idx e2)
+      | o' => o'
+    end
 
-  fun checkQueryDim (tree : 'a tree, q) =
-    if List.length q = #k tree then ()
-    else raise Dim "query point dimension mismatch"
+  (* Can a point beyond a splitting plane `diff` away be as near as squared
+     distance d2? (<= so equal-distance ties are found.) *)
+  fun reaches (diff, d2) =
+    let val dd = diff * diff in dd <= d2 orelse dd < tiny end
+
+  fun checkQuery (tree : 'a tree, q) =
+    if List.length q <> #k tree then
+      raise Dim "query point dimension mismatch"
+    else if not (List.all Real.isFinite q) then
+      raise NonFinite "query coordinates must be finite"
+    else ()
 
   (* ---- nearest neighbour ---- *)
   fun nearest (tree as { root, n, ... } : 'a tree) q =
     if n = 0 then NONE
     else
       let
-        val () = checkQueryDim (tree, q)
+        val () = checkQuery (tree, q)
         fun consider (best, cand) =
           case best of
             NONE => SOME cand
-          | SOME b => if candCmp (cand, b) = LESS then SOME cand else best
+          | SOME b => if candCmp q (cand, b) = LESS then SOME cand else best
         fun go (Leaf, best) = best
           | go (Node { axis, entry, left, right }, best) =
               let
@@ -178,9 +232,9 @@ struct
                 val bestD2 =
                   case best2 of SOME (bd, _) => bd | NONE => Real.posInf
                 (* search the far side when the splitting plane is within the
-                   current best radius (<= so equal-distance ties are found). *)
+                   current best radius. *)
                 val best3 =
-                  if diff * diff <= bestD2 then go (far, best2) else best2
+                  if reaches (diff, bestD2) then go (far, best2) else best2
               in
                 best3
               end
@@ -196,12 +250,12 @@ struct
     if k <= 0 then []
     else
       let
-        val () = checkQueryDim (tree, q)
+        val () = checkQuery (tree, q)
         fun insert (cand, acc) =
           let
             fun ins [] = [cand]
               | ins (x :: xs) =
-                  if candCmp (cand, x) = LESS then cand :: x :: xs
+                  if candCmp q (cand, x) = LESS then cand :: x :: xs
                   else x :: ins xs
             val merged = ins acc
           in
@@ -220,7 +274,7 @@ struct
                                   else (right, left)
                 val acc2 = go (near, acc1)
                 val acc3 =
-                  if diff * diff <= worstD2 acc2 then go (far, acc2) else acc2
+                  if reaches (diff, worstD2 acc2) then go (far, acc2) else acc2
               in
                 acc3
               end
@@ -237,6 +291,9 @@ struct
         val () =
           if List.length lo = k andalso List.length hi = k then ()
           else raise Dim "box corner dimension mismatch"
+        val () =
+          if List.exists Real.isNan lo orelse List.exists Real.isNan hi
+          then raise NonFinite "box corners must not be NaN" else ()
         val () =
           if ListPair.all (fn (l, h) => l <= h) (lo, hi) then ()
           else raise Dim "box lo must not exceed hi on any axis"
@@ -265,18 +322,18 @@ struct
     if n = 0 then []
     else
       let
-        val () = checkQueryDim (tree, q)
-        val r2 = r * r
+        val () = checkQuery (tree, q)
+        val () = if Real.isNan r then raise NonFinite "radius is NaN" else ()
         fun go (Leaf, acc) = acc
           | go (Node { axis, entry, left, right }, acc) =
               let
-                val d2 = euclideanSq (q, #point entry)
-                val acc1 = if d2 <= r2 then entry :: acc else acc
+                val acc1 = if euclidean (q, #point entry) <= r
+                           then entry :: acc else acc
                 val diff = coord (q, axis) - coord (#point entry, axis)
                 val (near, far) = if diff <= 0.0 then (left, right)
                                   else (right, left)
                 val acc2 = go (near, acc1)
-                val acc3 = if diff * diff <= r2 then go (far, acc2) else acc2
+                val acc3 = if Real.abs diff <= r then go (far, acc2) else acc2
               in
                 acc3
               end

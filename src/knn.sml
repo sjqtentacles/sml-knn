@@ -12,12 +12,31 @@ struct
   type point = real list
 
   (* A model wraps the vendored k-d tree (which owns the spatial index) whose
-     entry payloads carry the labels / targets. `NONE` is the empty model: a fit
-     from [] that defers `Empty` to query time. The aggregation lives here. *)
-  type classifier = string KdTree.tree option
-  type regressor  = real KdTree.tree option
+     entry payloads carry the labels / targets. The tree takes finite points
+     only, so training points with an infinite coordinate are kept beside it, in
+     input order; `tree` is NONE if there is no finite point. `NONE` is the empty
+     model: a fit from [] that defers `Empty` to query time. The aggregation
+     lives here. *)
+  type 'a model =
+    { dim : int, tree : 'a KdTree.tree option, far : 'a KdTree.entry list } option
+  type classifier = string model
+  type regressor  = real model
 
   exception Empty
+  exception InvalidPoint of string
+
+  (* NaN has no order, and a point without coordinates has no axis to split on.
+     An infinite training coordinate is fine: it is ordered, and infinitely far
+     from any finite query. An infinite query is not: it is equally far from
+     every finite point, and subtracting equal infinities gives NaN. *)
+  fun checkTraining [] = raise InvalidPoint "point has no coordinates"
+    | checkTraining p =
+        if List.exists Real.isNan p then raise InvalidPoint "coordinate is NaN"
+        else ()
+
+  fun checkQuery q =
+    if List.all Real.isFinite q then ()
+    else raise InvalidPoint "query coordinate is not finite"
 
   (* A simple stable insertion sort over a caller comparator. We avoid
      `ListMergeSort` (not in the portable Basis) and keep ties in input order so
@@ -33,16 +52,51 @@ struct
       List.foldr insert [] xs
     end
 
+  fun checkDim (dim, p, msg) =
+    if List.length p = dim then () else raise KdTree.Dim msg
+
+  (* The points in `far` are all infinitely far from a finite query, so they
+     follow every finite point, and input order breaks their tie. *)
   fun neighbors (NONE, _, _) = raise Empty
-    | neighbors (SOME tree, k, q) = KdTree.knn k tree q
+    | neighbors (SOME {dim, tree, far}, k, q) =
+        if k <= 0 then raise Empty
+        else
+          let
+            val () = checkQuery q
+            val () = checkDim (dim, q, "query point dimension mismatch")
+            val near = case tree of NONE => [] | SOME t => KdTree.knn k t q
+            val room = Int.min (k - List.length near, List.length far)
+          in
+            near @ List.take (far, room)
+          end
+
+  fun fit [] = NONE
+    | fit (pairs as (p0, _) :: _) =
+        let
+          val dim = List.length p0
+          val () = List.app (fn (p, _) => checkTraining p) pairs
+          val () = List.app
+            (fn (p, _) => checkDim (dim, p, "points have differing dimensions")) pairs
+          val (finite, infinite) =
+            List.partition (fn (p, _) => List.all Real.isFinite p) pairs
+          fun entries (_, []) = []
+            | entries (i, (p, v) :: rest) =
+                {idx = i, point = p, value = v} :: entries (i + 1, rest)
+        in
+          SOME { dim = dim
+               , tree = if List.null finite then NONE else SOME (KdTree.fromList finite)
+               , far = entries (List.length finite, infinite) }
+        end
+
+  fun size NONE = 0
+    | size (SOME {dim = _, tree, far}) =
+        (case tree of NONE => 0 | SOME t => KdTree.size t) + List.length far
 
   (* ---- classification ---- *)
 
-  fun fitClassifier [] = NONE
-    | fitClassifier pairs = SOME (KdTree.fromList pairs)
+  fun fitClassifier pairs = fit pairs
 
-  fun sizeC NONE = 0
-    | sizeC (SOME tree) = KdTree.size tree
+  fun sizeC model = size model
 
   (* Count votes per label over the neighbor entries (already in ascending
      (distance, idx) order), preserving first-seen order for stability. *)
@@ -68,28 +122,26 @@ struct
 
   fun classify model {k = k} q =
     case classifyDist model {k = k} q of
-      [] => raise Empty   (* k <= 0 with a non-empty model yields no votes *)
+      [] => raise Empty   (* unreachable: `neighbors` never returns [] *)
     | (lab, _) :: _ => lab
 
   (* ---- regression ---- *)
 
-  fun fitRegressor [] = NONE
-    | fitRegressor pairs = SOME (KdTree.fromList pairs)
+  fun fitRegressor pairs = fit pairs
 
-  fun sizeR NONE = 0
-    | sizeR (SOME tree) = KdTree.size tree
+  fun sizeR model = size model
 
   fun predict model {k = k, weighted = weighted} q =
     case neighbors (model, k, q) of
-      [] => raise Empty   (* k <= 0 *)
+      [] => raise Empty   (* unreachable: `neighbors` never returns [] *)
     | ns =>
-        if not weighted then
-          let
-            val total = List.foldl (fn (e, acc) => acc + #value e) 0.0 ns
-          in
-            total / Real.fromInt (List.length ns)
-          end
-        else
+        let
+          fun mean () =
+            List.foldl (fn (e, acc) => acc + #value e) 0.0 ns
+            / Real.fromInt (List.length ns)
+        in
+          if not weighted then mean ()
+          else
           let
             (* inverse-distance weights; exact matches (distance 0) dominate. *)
             val withDist =
@@ -111,7 +163,9 @@ struct
                          let val w = 1.0 / d in (n + w * v, dn + w) end)
                       (0.0, 0.0) withDist
                 in
-                  num / den
+                  (* every distance is infinite: all weights are 0 *)
+                  if den > 0.0 then num / den else mean ()
                 end
           end
+        end
 end

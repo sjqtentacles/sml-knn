@@ -24,15 +24,21 @@ sig
 
   exception Empty
   exception Dim of string
+  (* A NaN or infinite coordinate in a stored or query point, or a NaN radius or
+     box corner. *)
+  exception NonFinite of string
 
   (* ---- distances ---- *)
+  (* `euclideanSq` overflows for differences above about 1.3e154 and underflows
+     below about 1.5e~162; `euclidean` and the queries do not. *)
   val euclideanSq : point * point -> real
   val euclidean   : point * point -> real
 
   (* ---- construction ---- *)
 
   (* Build a balanced tree from (point, payload) pairs; `idx` is the position
-     in the list (0-based). Raises `Empty` on [], `Dim` on ragged points. *)
+     in the list (0-based). Raises `Empty` on [], `Dim` on ragged or
+     zero-dimensional points, `NonFinite` on NaN or infinite coordinates. *)
   val fromList : (point * 'a) list -> 'a tree
 
   (* Build from bare points; the payload of each entry is its own `idx`. *)
@@ -57,10 +63,11 @@ sig
 
   (* All entries inside the inclusive axis-aligned box [lo, hi] (corner points
      of equal dimension), in ascending `idx` order. Raises `Dim` if lo[i] >
-     hi[i] for some axis or on a dimension mismatch. *)
+     hi[i] for some axis or on a dimension mismatch. Infinite corners are allowed. *)
   val inBox : point * point -> 'a tree -> 'a entry list
 
   (* All entries within (inclusive) Euclidean distance r of the query point,
-     in ascending `idx` order. *)
+     in ascending `idx` order: exactly those with euclidean (q, p) <= r, so none
+     when r is negative. *)
   val withinRadius : real -> 'a tree -> point -> 'a entry list
 end

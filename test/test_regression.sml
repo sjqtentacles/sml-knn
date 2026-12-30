@@ -79,6 +79,24 @@ struct
                  (fn () => K.predict empty {k = 1, weighted = false} [0.0])
       val () = Harness.checkRaises "predict k=0 raises (no neighbors)"
                  (fn () => K.predict linReg {k = 0, weighted = false} [0.0])
+      val () = checkInvalid "fit NaN point"
+                 (fn () => K.fitRegressor [([0.0 / 0.0], 1.0), ([0.0], 2.0)])
+      val () = checkInvalid "NaN query"
+                 (fn () => K.predict linReg {k = 1, weighted = true} [0.0 / 0.0])
+
+      val () = Harness.section "regression: distances that overflow"
+      val far = K.fitRegressor [([0.0], 1.0), ([1.0], 3.0)]
+      val () = checkApprox "weighted falls back to the plain mean"
+                 (2.0, K.predict far {k = 2, weighted = true} [1E200])
+      val () = checkApprox "unweighted agrees"
+                 (2.0, K.predict far {k = 2, weighted = false} [1E200])
+      val atInf = K.fitRegressor [([Real.posInf], 1.0), ([Real.negInf], 3.0)]
+      val () = checkApprox "infinite training points only"
+                 (2.0, K.predict atInf {k = 2, weighted = true} [0.0])
+      (* one finite distance among infinite ones still takes all the weight *)
+      val mixed = K.fitRegressor [([0.0], 1.0), ([1E200], 3.0)]
+      val () = checkApprox "finite neighbour outweighs an infinite one"
+                 (1.0, K.predict mixed {k = 2, weighted = true} [2.0])
     in
       ()
     end
